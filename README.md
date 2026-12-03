@@ -88,6 +88,65 @@ default; with it off a create ping returns
 `Ionhour ping returned HTTP 403 (FEATURE_DISABLED)` in `$result->error`. Slug
 4xx responses are never retried. 429 and 5xx use the usual backoff.
 
+### Ensure: declare scheduled jobs in code
+
+PHP-FPM and `schedule:run` start a new process every minute, so declarations
+are not upserted per request. Mark scheduled events with
+`->monitoredByIonhour($slug, $options)` and run `php artisan ionhour:sync` at
+deploy:
+
+```php
+// routes/console.php (or Console\Kernel::schedule)
+Schedule::command('backup:run')->daily()->monitoredByIonhour('nightly-backup', [
+    'grace' => '30m',          // durations: ^\d+(s|m|h|d)$
+    'severity' => 'P1',        // downSeverity; 'late_severity' is separate
+]);
+```
+
+```bash
+php artisan ionhour:sync            # at deploy; add --strict to fail the step on errors
+```
+
+- `every` is inferred from the event's cron expression as the max gap between
+  fires over 14 days in its time zone (a weekdays-only job gets its weekend
+  gap). Pass `'every' => '1d'` to override. A schedule rarer than every 7 days
+  is not ensured.
+- `ionhour:sync` upserts each declaration once, one at a time
+  (`PUT {api_base_url}/v1/jobs/slug:{slug}` with `"client":"laravel"`), retrying
+  429, 5xx and connection errors: at most 5 attempts within 2 minutes,
+  `Retry-After` honoured up to 60 s. Job ping tokens are cached, encrypted with
+  the app key, in `ionhour.cache_store` (default store). It must be a store
+  shared with the scheduler (file, redis, database), not `array`.
+- The scheduler pings success / fail through the cached token, else the slug
+  route **without** `create=1`, else it skips the ping with a warning.
+- Nothing throws: an invalid option, a missing key or a failed upsert logs one
+  error line naming the slug, status and code, never the key or the token.
+- Other options: `name`, `project_id`, `mute_notifications`. Omitted
+  behavioural options reset to the server default on every sync; `name` and
+  `project_id` are written only when set. A duplicate slug keeps the first
+  declaration and warns.
+- Outbound HTTP checks are declared in `config/ionhour.php` under `checks`,
+  keyed by slug, for example
+  `'web' => ['url' => 'https://app.example.com/health', 'every' => '1m', 'timeout_ms' => 5000]`.
+  The URL is immutable once the check exists. Ping a declared job from your
+  own code with `Ionhour::declaredJob('nightly-backup')?->success()`.
+
+Recommended key (`IONHOUR_API_KEY`), created in the dashboard create-token dialog:
+
+| Property | Value |
+|---|---|
+| Kind | `SERVICE` |
+| Acts as | `MEMBER` |
+| Permission | Read & Write |
+| Resources | `mcp:jobs`, `mcp:checks`, `mcp:signals` (tick all three) |
+| Expiry | required, at most 365 days |
+
+`mcp:signals` is needed for the slug fallback. A service key with no explicit
+resource selection gets the server default, which lacks it. The key can upsert
+but cannot delete. The server gates the upsert behind the
+`job_auto_provisioning` flag; with it off every upsert is
+`403 FEATURE_DISABLED` and declared jobs ping through the slug fallback.
+
 ### Scheduled commands
 
 Attach a heartbeat to any scheduled command. Ionhour receives a **success** ping

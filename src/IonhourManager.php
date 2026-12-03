@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ionhour\Laravel;
 
 use Closure;
+use Ionhour\Laravel\Ensure\TokenCache;
 use InvalidArgumentException;
 
 /**
@@ -30,6 +31,7 @@ final class IonhourManager
         private readonly int $retries,
         private readonly string $apiBaseUrl = 'https://api.ionhour.com/api',
         #[\SensitiveParameter] ?string $apiKey = null,
+        private readonly ?TokenCache $tokens = null,
     ) {
         $trimmed = $apiKey === null ? '' : trim($apiKey);
         $this->apiKey = $trimmed === '' ? null : $trimmed;
@@ -81,6 +83,41 @@ final class IonhourManager
             timeout: $this->timeout,
             retries: $this->retries,
         );
+    }
+
+    /**
+     * The ping target of a job declared with `->monitoredByIonhour($slug)`:
+     * its cached ping token (written by `php artisan ionhour:sync`), else the
+     * slug route WITHOUT `create=1`, else null when slug mode is unusable.
+     * Never throws.
+     */
+    public function declaredJob(string $slug): ?Job
+    {
+        $token = $this->tokens?->get($slug);
+        if ($token !== null && $token !== '' && preg_match('/\s/', $token) !== 1) {
+            return $this->registerJob($token);
+        }
+
+        try {
+            return $this->jobBySlug($slug);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    /**
+     * The trimmed API key's problem for slug mode and upserts, or null when it
+     * is usable. Never echoes the key.
+     */
+    public function apiKeyProblem(): ?string
+    {
+        if ($this->apiKey === null) {
+            return 'no API key: set IONHOUR_API_KEY or the ionhour.api_key config value';
+        }
+
+        return preg_match('/[\s\x00-\x1f\x7f]/', $this->apiKey) === 1
+            ? 'the API key must not contain whitespace or control characters'
+            : null;
     }
 
     /**

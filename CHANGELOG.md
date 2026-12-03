@@ -3,6 +3,19 @@
 All notable changes to `ionhour/laravel` are documented here. This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Scheduler macro `->monitoredByIonhour($slug, $options)`: declares the job,
+  inferring `every` from the cron expression (max gap over 14 days), and pings
+  through the cached ping token, else the slug route without `create=1`.
+- `php artisan ionhour:sync [--strict]`: upserts every declaration
+  (`PUT /v1/{jobs,checks}/slug:{slug}`, `client: "laravel"`) one at a time and
+  caches job ping tokens, encrypted, in `ionhour.cache_store`.
+- Config `ionhour.cache_store` and `ionhour.checks` (declared HTTP checks).
+- `Ionhour::declaredJob($slug)`.
+
 ## 0.1.0 - 2026-07-10
 
 Initial release.

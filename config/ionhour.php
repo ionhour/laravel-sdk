@@ -56,4 +56,31 @@ return [
 
     'retries' => (int) env('IONHOUR_RETRIES', 3),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Ensure: token cache store
+    |--------------------------------------------------------------------------
+    |
+    | `php artisan ionhour:sync` caches each declared job's ping token
+    | (encrypted with the app key) in this cache store; scheduled pings read it.
+    | Null uses the default store. It must be shared between the deploy step
+    | and the scheduler (file, redis, database), never `array`.
+    |
+    */
+
+    'cache_store' => env('IONHOUR_CACHE_STORE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ensure: declared checks
+    |--------------------------------------------------------------------------
+    |
+    | Outbound HTTP checks upserted by `php artisan ionhour:sync`, keyed by
+    | slug, e.g. 'web' => ['url' => 'https://example.com/health', 'every' => '1m'].
+    | Options are snake_case (see README "Ensure").
+    |
+    */
+
+    'checks' => [],
+
 ];
